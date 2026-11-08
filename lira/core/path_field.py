@@ -1,26 +1,13 @@
 """
-Turns a planned joint-space path into a velocity field u(q) with a convergence guarantee.
+Turns a planned joint-space path into a velocity field u(q) that provably reaches the path's end.
 
-Shape: every path segment contributes a forward push along it plus a pull back onto it,
-blended by smooth (Gaussian) weights on the distance to each segment -- continuous, unlike
-picking the single nearest segment. The forward push tapers off with the distance still to go
-along the path, and near the goal the blend hands over to the last segment alone, so the arm
-arrives along the planned approach (not straight at the goal from wherever it drifted to).
-
-Guarantee: one energy V(q) that every motion must decrease -- how much path is still to go, plus a
-penalty for being off the path:
-    V(q) = min over segments k of   s_k(q) + (k_tube / 2) * d_k(q)^2
-s_k is the path length from segment k's closest point to the goal, d_k the distance to that point.
-Along the path V is exactly the path still to go, so ANY plan decreases it -- detours, S-bends,
-backing away from the goal first -- where a quadratic (q - q*)^T P (q - q*) can only accept paths
-that keep closing in on the goal. Taking the min over segments (rather than reading s from the
-nearest segment) keeps V continuous: where the minimizing segment switches, both values are equal,
-so V never jumps. k_tube sets where that switch happens between two parts of the path that pass
-close to each other: the larger it is, the more an arm is credited only with the part it's actually
-on. A closed-form filter then makes every velocity decrease V:
-    dV/dt <= -gamma(V),   gamma(V) = min_progress * tanh(epsilon * V / min_progress)
-exponential (rate epsilon) near the goal, at least min_progress far from it -> the goal is globally
-asymptotically stable, locally exponentially, whatever the blending weights do.
+Each segment pushes forward along itself and pulls back onto itself; the segments are blended by
+distance, and near the goal the last one takes over, so the arm arrives along the planned approach.
+A filter then makes every velocity decrease one energy -- the path still to go, plus a penalty for
+being off it:
+    V(q) = min over segments k of  s_k(q) + (k_tube / 2) * d_k(q)^2,     dV/dt <= -gamma(V)
+(s_k: the path left from segment k's closest point, d_k: the distance to that point), so the goal is
+globally asymptotically stable whatever the blending does. Why this V and not a quadratic: readme.md.
 """
 import numpy as np
 

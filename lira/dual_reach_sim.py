@@ -1,17 +1,10 @@
 """
 Dual reach sim, zig zag: two arms facing each other across one table (scenes/scene_dual.xml), each
-reaching to hover over the T on the OTHER arm's board -- the iiwa14 over the ur5e's (blue) T, the ur5e
-over the iiwa14's (red) T -- so their paths cross over the seam. Both start with every joint at 0, the Ts
-at BLOCK_POSES.
+reaching to hover over the T on the OTHER arm's board, so their paths cross. The Ts start at BLOCK_POSES.
 
-Each arm is planned and filtered exactly as in reach_sim.py, on its own single-arm model (mj.dual.DualArm).
-Neither plan knows the other arm exists: the arms stay apart only through the CBF, where each holds the
-other's links where they are right now (no velocity, no plan) and keeps its own share of every clearance
-between them (core.geometry.other_arm_constraints). The obstacle sweeps across both boards between the arms,
-and both dodge it too (--no-obstacle parks it).
-
-  plan     once per arm, before the loop: IK candidates + SQP or gradient descent (--planner)
-  follow   every tick, each arm: PathVelocityField -> SafetyFilter(others=the other arm, the other T, obstacle) -> servos
+Each arm is planned and filtered as in reach_sim.py, on its own model (mj.dual.DualArm). Neither plan
+knows the other arm exists: the CBF alone keeps them apart, and away from the obstacle (--no-obstacle
+parks it).
 
 Run from this directory:  .venv/bin/python dual_reach_sim.py [--seed N] [--no-obstacle] [--record out.mp4]
 """

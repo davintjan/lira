@@ -32,18 +32,11 @@ class Pusher:
 
 
 def load_model(robot, pusher=Pusher(), joint_vel_max=10.0):
-    """robot's scene (a RobotConfig), with:
-      - the base moved to robot.base_pos
-      - the pusher rod on the flange (attachment_site): a collision capsule (group 3, so
-        RobotGeometry, the planner and the CBF guard it like any link), a visible cylinder + tip
-        (group-3 geoms aren't drawn by default), and a "probe" site at the centre of its tip
-      - the arm switched to velocity control: each position servo becomes a velocity servo with the
-        same kv, force = kv * (ctrl - qvel), so ctrl is simply the joint velocity the controller
-        wants. A velocity servo has no position spring to hold the arm up, so gravity is compensated
-        through the actuators (actgravcomp: counted against the motor force limits, as on hardware).
-    The base is also turned by robot.base_yaw about world z.
-    Opened by a relative path from inside SCENE_DIR, where the vendored robots' meshes resolve
-    (see scenes/generate_vendor_links.py)."""
+    """robot's scene (a RobotConfig), edited: the base moved to robot.base_pos and turned by
+    robot.base_yaw; the pusher rod on the flange (a group-3 collision capsule, guarded like any link,
+    plus visuals and a "probe" site at the centre of its tip); and every position servo turned into a
+    velocity servo, so ctrl is the joint velocity, with gravity compensated through the actuators.
+    Loaded from inside SCENE_DIR, where the vendored meshes resolve (scenes/generate_vendor_links.py)."""
     with contextlib.chdir(SCENE_DIR):
         return _build(robot, pusher, joint_vel_max)
 

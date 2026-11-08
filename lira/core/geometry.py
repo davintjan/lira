@@ -212,16 +212,11 @@ def every_pair(caps_a, caps_b):
 
 
 def clearance_constraints(ee_pos, jac_ee, caps, boxes, table_height, jac_fn, margin, table_margin, activation):
-    """Every guarded clearance of one arm at one pose, as (h, grad) constraints -- the single source for the CBF
-    (cbf.cbf_qp), the planner cost and the planner's intrusion check:
-      h    = clearance - its margin, in m (negative = inside the margin)
-      grad = dh/dq, shape (n_dof,)
-    caps: the arm's ArmCapsules. The hazards: the end effector against the self-collision capsules, the
-    guarded link pairs, the table (table_margin: several links rest mm above it by design, so the full
-    margin there would make the QP infeasible at rest) and the boxes.
-    Left out: hazards with h >= activation (too far away to matter), and clearances fixed by design (a
-    capsule's guard_table / guard_objects flags). Every other hazard gets a constraint, even at a pose where its
-    gradient happens to be zero or the direction has to be picked (see separating_direction).
+    """Every guarded clearance of one arm at one pose, as (h, grad) constraints -- for the CBF, the
+    planner's cost and its intrusion check. h = clearance - margin (m, negative inside it), grad = dh/dq.
+    The hazards: the end effector against the self-collision capsules, the guarded link pairs, the table
+    (with the smaller table_margin: some links rest mm above it by design) and the boxes. Hazards with
+    h >= activation, or fixed by design (the guard flags), get no constraint.
     jac_fn(body_id, point): the position Jacobian of a world point fixed to body_id."""
     env = caps.env
     return (ee_constraints(ee_pos, jac_ee, caps.self_collision, jac_fn, margin, activation)
@@ -282,16 +277,10 @@ def box_constraints(caps, boxes, jac_fn, margin, activation):
 
 
 def obstacle_constraints(env_capsules, obstacle, jac_fn, margin, activation=np.inf, alpha=np.inf):
-    """Clearance constraints for every robot capsule that can move (guard_objects) against a moving obstacle (a
-    MovingCapsules of one, see scene.MovingObstacle), as (h, grad, h_dot_obstacle):
-      h              = clearance - margin, in m
-      grad           = dh/dq, shape (n_dof,)
-      h_dot_obstacle = how fast the clearance shrinks from the obstacle's own motion, -n . vel
-                       (n points from the obstacle toward the robot)
-    so the clearance changes at grad . qdot + h_dot_obstacle. Kept apart from clearance_constraints: the
-    planner plans once and can't know where a moving obstacle will be, so only the CBF uses these.
-    Left out, as in clearance_constraints: constraints whose effective clearance h + h_dot_obstacle / alpha (what
-    the CBF actually holds >= 0) is >= activation -- so an obstacle closing in fast gets its constraint early."""
+    """Constraints keeping every moving robot capsule clear of a moving obstacle (a MovingCapsules of one),
+    as (h, grad, h_dot_obstacle): h_dot_obstacle = -n . vel is how fast the obstacle's own motion shrinks
+    the clearance, so it changes at grad . qdot + h_dot_obstacle. Only the CBF uses these -- the planner
+    can't know where the obstacle will be. Left out: h + h_dot_obstacle / alpha >= activation."""
     caps = env_capsules[env_capsules.guard_objects]
     if len(caps) == 0:
         return []
@@ -311,16 +300,11 @@ def obstacle_constraints(env_capsules, obstacle, jac_fn, margin, activation=np.i
 
 
 def other_arm_constraints(env_capsules, others, jac_fn, margin, activation=np.inf):
-    """Clearance constraints for every robot capsule that can move (guard_objects) against each of `others`
-    -- capsules held where they are now, e.g. another arm's links -- as (h, grad):
-      h    = clearance - margin, in m
-      grad = dh/dq from this arm's joints only, shape (n_dof,)
-    The other side's motion is left out. When two arms each hold grad_i . u_i >= -alpha * h for the
-    same pair, the pair's clearance changes at h_dot = grad_a . u_a + grad_b . u_b >= -2 * alpha * h:
-    still a CBF (with twice the gain), so the pair stays apart without either arm knowing how the other
-    moves. One constraint per (this arm's body, other body): the closest of their capsule pairs -- a link made
-    of many spheres (the iiwa's) would otherwise add a constraint per sphere pair, all pushing the same way.
-    Left out, as in clearance_constraints: constraints with h >= activation."""
+    """Constraints keeping every moving robot capsule clear of `others` -- another arm's capsules, held
+    where they are now -- as (h, grad), grad from this arm's joints only. If both arms hold
+    grad . u >= -alpha * h, the pair's clearance still shrinks no faster than 2 * alpha * h, so neither
+    needs the other's motion. One constraint per pair of bodies (their closest capsules): the iiwa's
+    many-sphere links would otherwise add near-duplicates. Left out: h >= activation."""
     caps = env_capsules[env_capsules.guard_objects]
     if len(caps) == 0 or len(others) == 0:
         return []

@@ -28,17 +28,13 @@ class SafetyFilter:
         return point_jacobian(self.arm.model, self.arm.data, body_id, point)
 
     def filter(self, u_des, caps=None, obstacle=None, others=None, boxes=(), metric=None, touch_block=False):
-        """The safe joint velocity closest to u_des (see core.cbf.cbf_qp; metric: what "closest" means).
-        caps: this tick's RobotGeometry.world(data), if the caller already has it.
-        obstacle: MovingObstacle.update's capsule this tick, or None. The whole arm, rod included,
-          stays clear of it.
-        others: capsules of something else that moves, where they are now -- another arm's links
-          (its RobotGeometry.world(data).env). This arm keeps its share of each clearance
-          (see core.geometry.other_arm_constraints); the other arm, filtered the same way, keeps the rest.
-        boxes: more boxes to keep clear of besides the T, where they are now -- e.g. another arm's T.
-          Every link stays clear of them, the rod too, even with touch_block.
-        touch_block: let the rod touch the T, but only as much as u_des asks for (that's the pushing, see
-          _task_contact_constraints); every other link stays fully guarded."""
+        """The safe joint velocity closest to u_des (core.cbf.cbf_qp; metric: what "closest" means).
+        caps: this tick's RobotGeometry.world(data), if the caller has it.
+        obstacle: the moving obstacle's capsule this tick (MovingObstacle.update), or None.
+        others: another arm's capsules where they are now (its world(data).env); each arm keeps its
+          share of their clearances (core.geometry.other_arm_constraints).
+        boxes: more boxes to keep clear of besides the T, e.g. another arm's T -- the rod too.
+        touch_block: the rod may touch the T, but only as far as u_des pushes it (_task_contact_constraints)."""
         arm, cfg = self.arm, self.cfg
         if caps is None:
             caps = arm.geometry.world(arm.data)

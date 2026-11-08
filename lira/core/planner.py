@@ -154,7 +154,8 @@ class TrajectoryPlanner:
         smooth = self._smoothness_cost(path)
         penalty = 0.0
         if intrusion_depth > self.feasibility_eps:
-            penalty = self.feasibility_penalty + 1000.0 * intrusion_depth  # + term also ranks infeasible candidates among themselves
+            # the depth term also ranks infeasible candidates among themselves
+            penalty = self.feasibility_penalty + 1000.0 * intrusion_depth
         return PathCost(smooth=smooth, collision=collision, singularity=singularity, feasibility_penalty=penalty,
                         intrusion_depth=intrusion_depth)
 
@@ -184,26 +185,16 @@ def _optimize_worker(args):
 def plan_trajectory(model, data, geometry, env, q_start, target_pos, target_quat,
                     planner, n_random_seeds=8, ik_rounds=4, parallel=False, rng=None,
                     boxes=()):
-    """Full pipeline: multi-seed IK for candidate goals, optimize a path to each with `planner` (a
-    TrajectoryPlanner subclass), pick the winner by total path cost (not isolated endpoint quality).
-    Returns None if no seed converged, else a Plan.
+    """Multi-seed IK for candidate goals, a path to each with `planner` (a TrajectoryPlanner), and the
+    cheapest path wins -- by total path cost, not just the goal. Returns a Plan, or None if no IK seed
+    converged.
 
-    ik_rounds: up to this many rounds of n_random_seeds IK seeds, stopping at the first that finds a
-    goal clear of collisions. One round's seeds can all land on colliding branches (e.g. every one
-    elbow-down, through the table) while a clear branch exists.
-
-    parallel: if True, each surviving candidate's optimize() call runs in its own worker
-    process. Workers are forked, so they inherit this exact model -- including anything added
-    after loading the XML, like mj.model.load_model's pusher rod (reloading the XML would drop it
-    and shift every body id after it) -- and each makes its own MjData, which can't be shared
-    across processes. False (default): sequential, single-process. Candidates are independent of
-    each other, so this only changes wall-clock time, not the result.
-
-    rng: numpy Generator for the random IK seeds -- the only randomness in planning, so a seeded
-    one makes the whole plan reproducible. None: a fresh unseeded one each call.
-
-    boxes: more boxes (center, rot, half_extents) to keep clear of besides env's block, where they are
-    now -- e.g. another arm's T."""
+    ik_rounds: up to this many rounds of n_random_seeds IK seeds, stopping once one finds a goal clear of
+      collisions (one round can land every seed on a colliding branch, e.g. the elbow through the table).
+    parallel: optimize each candidate in its own forked worker process -- forked, so it shares this exact
+      model, pusher rod included. Changes only the wall-clock time.
+    rng: the IK seeds' random generator -- planning's only randomness, so seeding it reproduces a plan.
+    boxes: more boxes to keep clear of besides env's block, where they are now -- e.g. another arm's T."""
     sandbox = KinematicsSandbox(model, geometry)
     object_boxes = env.update(data) + list(boxes)  # blocks don't move during planning -- one snapshot suffices
     table_height = env.table_height

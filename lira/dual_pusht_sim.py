@@ -1,18 +1,11 @@
 """
-Dual Push-T sim: two arms facing each other across one table (scenes/scene_dual.xml), each playing
-Push-T with its own copy of the diffusion policy on its own board -- the iiwa14 the red T to goal_a, the
-ur5e the blue T to goal_b. The boards overlap in the middle, where both Ts start, so the arms push in
-the same space. Both start with every joint at 0.
+Dual Push-T sim: two arms facing each other across one table (scenes/scene_dual.xml), each playing Push-T
+with its own policy copy on its own board -- the iiwa14 the red T to goal_a, the ur5e the blue T to goal_b
+(--zigzag swaps them). The boards overlap in the middle, so the arms push in the same space.
 
-Each arm runs pusht.task.PushTTask's phases on its own single-arm model (mj.dual.DualArm), as in
-dual_reach_sim.py. Neither the plans nor the policies know the other arm exists; the CBF keeps them apart,
-each arm holding the other's links where they are right now (core.geometry.other_arm_constraints). The
-obstacle sweeps across both boards between the arms, and both dodge it too (--no-obstacle parks it); it
-stops where it is once both arms are done pushing.
-
-The policy only ever sees its own board in Push-T pixels: PushTFrame maps each board through its own
-goal body (goal_a, goal_b). Each arm's CBF guards its own T (the rod may touch it while pushing); the
-other arm's T its plan and CBF keep clear of entirely, rod included, held where it is now.
+Each arm runs pusht.task.PushTTask on its own model (mj.dual.DualArm), keeping clear of the other arm's
+T. Neither arm's plan or policy knows the other exists: the CBF keeps them apart, and away from the
+obstacle, which stops once both are done (--no-obstacle parks it).
 
 Run from this directory:  .venv/bin/python dual_pusht_sim.py [--seed N] [--zigzag] [--no-obstacle] [--record out.mp4]
 """

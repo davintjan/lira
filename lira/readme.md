@@ -70,3 +70,15 @@ cd scenes && PYGLFW_LIBRARY_VARIANT=x11 ../.venv/bin/python -m mujoco.viewer --m
 
 `scene_dual.xml` is the two-arm scene (iiwa14 + UR5e, a Push-T board each); load its `home` key in
 the viewer for the start pose.
+
+## Why the path field's energy is "path left"
+
+`core/path_field.py` proves convergence with one energy that every velocity must decrease:
+`V(q) = min over segments k of s_k(q) + (k_tube / 2) * d_k(q)^2`, the path still to go from the closest
+point plus a penalty for being off the path. Along the path, V is exactly the path left, so any plan
+decreases it -- detours, S-bends, even backing away from the goal first -- where a quadratic
+`(q - q*)^T P (q - q*)` only accepts paths that keep closing in on the goal. Taking the min over segments
+keeps V continuous where two parts of the path pass close to each other; `k_tube` sets where V switches
+from one to the other. The filter enforces `dV/dt <= -gamma(V)`, with
+`gamma(V) = min_progress * tanh(epsilon * V / min_progress)`: exponential convergence near the goal, at
+least `min_progress` far from it.

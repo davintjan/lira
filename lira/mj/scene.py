@@ -29,19 +29,12 @@ class BodyCapsule:
 
 
 class RobotGeometry:
-    """Self-collision capsules: MuJoCo's real collision geoms (group 3) -- a sphere is a capsule
-    with half-length 0 -- plus an optional synthetic base capsule for robots whose base ships
-    without one. Also which clearances are worth guarding at all (see _sample_hazards).
+    """An arm's collision capsules: MuJoCo's real collision geoms (group 3; a sphere is a capsule with
+    half-length 0), plus a synthetic base capsule for robots whose base ships without one. Also which
+    clearances are worth guarding at all (_sample_hazards), cached in cache_dir (None: recomputed).
 
-    The robot-specific parts are arguments (mj.robots.ROBOTS holds them per robot):
-      excluded_bodies -- bodies the ee sits rigidly off (the last wrist links, the pusher rod) by
-                         construction, so guarding them for the ee's self-collision would just fight
-                         the arm's own fixed geometry
-      base_capsule    -- dict(body_name, local_pos, local_quat, radius, half_length), or None
-    cache_dir, cache_name: where to keep _sample_hazards' result between runs (None = recompute every
-    time). It depends only on the robot's geometry, so the file is named <cache_name>_<hash of
-    everything the sampling reads> -- change the rod, a joint limit, a capsule or a sampling setting
-    and the hash changes, so it's recomputed instead of reused stale."""
+    excluded_bodies: bodies the end effector sits rigidly on (the last wrist links, the rod), left out of
+      its self-collision checks. base_capsule: dict(body_name, local_pos, local_quat, radius, half_length)."""
 
     def __init__(self, model, excluded_bodies=(), base_capsule=None, cache_dir=None, cache_name="robot"):
         # capsules: filtered (excludes excluded_bodies), used for self-collision.
@@ -138,18 +131,12 @@ class RobotGeometry:
         return h.hexdigest()[:12]
 
     def _sample_hazards(self, model, n_samples, near, pair_fixed_tol, still_tol, seed):
-        """Decides once, by sampling random arm poses, which clearances are worth guarding -- so no
-        check ever has to guess per pose. A clearance that never changes is fixed by design, not a
-        collision; one that does change always counts, even at a pose where its gradient happens
-        to be zero. Sets on each env capsule:
-          guard_table   -- False if its lowest point never changes height (e.g. shoulder_link,
-                           upper_arm's joint cylinder): no joint can bring it closer to the table.
-          guard_objects -- False if it never moves at all (shoulder_link spins in place, like the
-                           base): no joint can bring it closer to anything.
-        Returns the link-vs-link capsule index pairs to guard: drops same-body and parent/child
-        pairs (they meet at their joint by design), pairs the robot xml excludes from contact, pairs that never come within `near` m, and
-        pairs whose clearance varies by less than `pair_fixed_tol` m -- those sit rigidly close by
-        construction (e.g. upper_arm vs base), so guarding them would only block the arm."""
+        """Decides once, by sampling random arm poses, which clearances are worth guarding. Sets on each
+        env capsule guard_table (False: its lowest point never changes height) and guard_objects (False:
+        it never moves at all). Returns the link pairs to guard: not the same body or parent and child,
+        not excluded by the robot xml, within `near` m at some pose, and varying by more than
+        `pair_fixed_tol` m -- a pair rigidly close by construction (e.g. upper_arm vs base) would only
+        block the arm."""
         caps = self.link_capsules
         # the robot xml's <contact><exclude> pairs: its author says these bodies don't really collide
         # (e.g. the iiwa's coarse spheres overlap across a joint where the real links don't)
@@ -250,16 +237,10 @@ class EnvironmentGeometry:
 
 
 class MovingObstacle:
-    """The floating ellipsoid in world.xml, swept back and forth along `axis` at constant `speed`:
-    from `center` out to +amplitude, back through center to -amplitude, and so on. With `dwell`
-    set (s) it pauses at the ends instead: from -amplitude across to +amplitude, parked there for
-    `dwell` seconds, back across, parked at -amplitude for `dwell`, and so on. update(data) moves it (through its mocap pose) and
-    returns it as the CBF sees it.
-
-    The exact distance from a capsule to an ellipsoid has no closed form, so the CBF gets a capsule
-    that encloses the ellipsoid instead: along the longest semi-axis a, radius = the middle
-    semi-axis b, half-length a - b. Every cross-section of the ellipsoid fits inside, so keeping
-    clear of the capsule keeps clear of the ellipsoid."""
+    """The floating ellipsoid in world.xml, swept along `axis` at `speed`, +-amplitude around `center`;
+    with `dwell` (s), parked that long at each end. update(data) moves it and returns it as the CBF sees
+    it: a capsule enclosing the ellipsoid (along its longest semi-axis a, radius = the middle one b,
+    half-length a - b), since a capsule-to-ellipsoid distance has no closed form."""
 
     def __init__(self, model, center, axis=(0.0, 1.0, 0.0), amplitude=0.25, speed=0.3, dwell=None, body_name="obstacle"):
         body_id = model.body(body_name).id

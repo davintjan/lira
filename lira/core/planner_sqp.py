@@ -1,20 +1,9 @@
 """
-SQP path optimizer, one of the two TrajectoryPlanners (planner.py); the other is planner_gd.py's
-gradient descent.
-Pick between them with make_planner (common.py) or a sim's --planner flag.
-
-Collision is a constraint here, not a soft cost. Each iteration builds a local model of the
-problem at the current path and solves it exactly as one QP (OSQP):
-  - smoothness exactly (it's already quadratic in the waypoints)
-  - singularity linearized
-  - every clearance constraint (h, dh/dq) from geometry.clearance_constraints as h + dh/dq . dq >= 0
-  - a trust region: each joint of each waypoint moves at most `trust` rad per step
-The step is kept only if the real objective improves by at least accept_ratio of what the model
-promised; otherwise the trust region shrinks and the QP is solved again.
-
-Constraints use an exact L1 penalty mu * max(0, -h), as in TrajOpt (Schulman et al., 2014):
-above some mu the optimum has zero violation, like a hard constraint, but the QP stays solvable
-even when the straight-line seed runs through an obstacle. mu grows until the path is clear.
+SQP path optimizer, one of the two TrajectoryPlanners (the other: planner_gd.py). Collision is a
+constraint here, not a soft cost: each iteration solves a local model of the problem as one QP (OSQP,
+see _solve_step), inside a trust region that shrinks whenever the model promised more than it delivered.
+Constraints use an exact L1 penalty mu * max(0, -h), as in TrajOpt (Schulman et al., 2014): the QP stays
+solvable even when the straight-line seed runs through an obstacle, and mu grows until the path is clear.
 """
 import numpy as np
 import osqp
