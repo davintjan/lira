@@ -7,7 +7,7 @@ at BLOCK_POSES.
 Each arm is planned and filtered exactly as in reach_sim.py, on its own single-arm model (mj.dual.DualArm).
 Neither plan knows the other arm exists: the arms stay apart only through the CBF, where each holds the
 other's links where they are right now (no velocity, no plan) and keeps its own share of every clearance
-between them (core.geometry.capsule_set_rows). The obstacle sweeps across both boards between the arms,
+between them (core.geometry.other_arm_constraints). The obstacle sweeps across both boards between the arms,
 and both dodge it too (--no-obstacle parks it).
 
   plan     once per arm, before the loop: IK candidates + SQP or gradient descent (--planner)

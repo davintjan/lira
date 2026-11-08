@@ -8,21 +8,27 @@ from core.geometry import every_pair
 class ContactMonitor:
     """The closest two sides' capsules come, and on how many ticks MuJoCo has their bodies in contact.
 
-    bodies_a, bodies_b: the two sides' body ids in `model`, the model whose contacts update() reads."""
+    bodies_a, bodies_b: the two sides' body ids in `model`, the model whose contacts update() reads.
+    distance_every: updates between distance computations -- the distance only feeds the printout, so it
+    may miss the closest moment by a few mm; contacts are checked on every update."""
 
-    def __init__(self, model, bodies_a, bodies_b):
+    def __init__(self, model, bodies_a, bodies_b, distance_every=10):
         self.body_of_geom = model.geom_bodyid
         self.bodies_a = set(bodies_a)
         self.bodies_b = set(bodies_b)
-        self.clearance = np.inf      # m, at the last update
+        self.distance_every = distance_every
+        self.updates = 0
+        self.clearance = np.inf      # m, at the last distance computation
         self.min_clearance = np.inf  # m, over the whole run
         self.contact_ticks = 0
 
     def update(self, data, caps_a, caps_b):
         """Records this tick: how close the world-frame capsule sets caps_a and caps_b are, and whether
         the two sides touch. Returns True on the first tick they do."""
-        self.clearance = closest_distance(caps_a, caps_b)
-        self.min_clearance = min(self.min_clearance, self.clearance)
+        if self.updates % self.distance_every == 0:
+            self.clearance = closest_distance(caps_a, caps_b)
+            self.min_clearance = min(self.min_clearance, self.clearance)
+        self.updates += 1
         touching = any(self._between_sides(contact) for contact in data.contact[:data.ncon])
         first_touch = touching and self.contact_ticks == 0
         self.contact_ticks += touching

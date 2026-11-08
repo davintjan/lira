@@ -6,7 +6,7 @@ the same space. Both start with every joint at 0.
 
 Each arm runs pusht.task.PushTTask's phases on its own single-arm model (mj.dual.DualArm), as in
 dual_reach_sim.py. Neither the plans nor the policies know the other arm exists; the CBF keeps them apart,
-each arm holding the other's links where they are right now (core.geometry.capsule_set_rows). The
+each arm holding the other's links where they are right now (core.geometry.other_arm_constraints). The
 obstacle sweeps across both boards between the arms, and both dodge it too (--no-obstacle parks it); it
 stops where it is once both arms are done pushing.
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from core.geometry import clearance_rows, manipulability
+from core.geometry import clearance_constraints, manipulability
 from core.ik import solve_ik_candidates
 from mj.sandbox import KinematicsSandbox
 
@@ -75,34 +75,34 @@ class TrajectoryPlanner:
     def optimize(self, q_start, q_goal, sandbox, object_boxes, table_height):
         raise NotImplementedError
 
-    def _collision_rows(self, q, sandbox, object_boxes, table_height, activation=0.0):
+    def _collision_constraints(self, q, sandbox, object_boxes, table_height, activation=0.0):
         """(h, dh/dq) for every hazard within `activation` m of its margin at q -- see
-        geometry.clearance_rows. The default 0 keeps only the violated ones: the cost and the intrusion
+        geometry.clearance_constraints. The default 0 keeps only the violated ones: the cost and the intrusion
         check need nothing else."""
         sandbox.set_q(q)
-        return clearance_rows(
+        return clearance_constraints(
             sandbox.ee_pos(), sandbox.ee_jacobian_full()[:3], sandbox.world_capsules(), object_boxes, table_height,
             sandbox.point_jacobian, margin=self.margin, table_margin=self.table_margin, activation=activation,
         )
 
     @staticmethod
-    def _deepest_intrusion(rows):
-        """Deepest intrusion (m) into any collision margin among these rows, 0 if none. Every row
-        counts: clearances fixed by design (e.g. shoulder_link vs the table) never become rows in
-        the first place (see geometry.clearance_rows). Collision only, not singularity: nothing live
+    def _deepest_intrusion(constraints):
+        """Deepest intrusion (m) into any collision margin among these constraints, 0 if none. Every constraint
+        counts: clearances fixed by design (e.g. shoulder_link vs the table) never become constraints in
+        the first place (see geometry.clearance_constraints). Collision only, not singularity: nothing live
         enforces manipulability."""
-        return max((-h for h, _ in rows), default=0.0)
+        return max((-h for h, _ in constraints), default=0.0)
 
     def _waypoint_collision_singularity_cost_grad(self, q, sandbox, object_boxes, table_height):
         """Collision + manipulability-hinge cost/gradient at one waypoint (smoothness is handled
         separately). Returns (collision_cost, singularity_cost, grad, intrusion_depth), see
         _deepest_intrusion for the last."""
-        rows = self._collision_rows(q, sandbox, object_boxes, table_height)
+        constraints = self._collision_constraints(q, sandbox, object_boxes, table_height)
         collision_cost = 0.0
         grad = np.zeros(len(q))
 
         # collision: squared hinge on how far each hazard is inside its margin
-        for h, grad_h in rows:
+        for h, grad_h in constraints:
             viol = -h
             collision_cost += self.w_collision * viol ** 2
             grad += -2.0 * self.w_collision * viol * grad_h
@@ -110,7 +110,7 @@ class TrajectoryPlanner:
         singularity_cost, grad_sing = self._singularity_cost_grad(q, sandbox)
         grad += grad_sing
 
-        return collision_cost, singularity_cost, grad, self._deepest_intrusion(rows)
+        return collision_cost, singularity_cost, grad, self._deepest_intrusion(constraints)
 
     def _singularity_cost_grad(self, q, sandbox, with_grad=True):
         """Squared hinge on manipulability below manip_thresh, and its gradient -- finite
@@ -216,9 +216,10 @@ def plan_trajectory(model, data, geometry, env, q_start, target_pos, target_quat
         found = solve_ik_candidates(sandbox, target_pos, target_quat, model, q_start,
                                     n_random_seeds=n_random_seeds, rng=rng, known=candidates)
         candidates += found
-        clear_goals += [q for q in found
-                        if planner._deepest_intrusion(planner._collision_rows(q, sandbox, object_boxes, table_height))
-                        <= planner.feasibility_eps]
+        for q in found:
+            constraints = planner._collision_constraints(q, sandbox, object_boxes, table_height)
+            if planner._deepest_intrusion(constraints) <= planner.feasibility_eps:
+                clear_goals.append(q)
         if clear_goals:
             break
     if not candidates:

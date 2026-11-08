@@ -15,7 +15,7 @@ from mj.robots import ROBOTS
 from mj.safety import SafetyFilter
 from mj.scene import EnvironmentGeometry, MovingObstacle
 
-CONTROL_EVERY = 2  # physics steps per control update: 250 Hz. Two arms' filters take ~3 ms, over a 2 ms step
+CONTROL_EVERY = 4  # physics steps per control update: 250 Hz. Two arms' filters take ~3 ms, over a 2 ms step
 
 # The obstacle: crosses both boards (along y) between the two arms, at wrist height while they push (the
 # rod tip at 2.5 cm, the flange ~17.5 cm), waiting OBSTACLE_DWELL at each end.

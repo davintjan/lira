@@ -13,12 +13,12 @@ core/      the robot-agnostic math: numpy, osqp, scipy
   path_field.py    planned path -> stable velocity field (energy = path left + off-path penalty)
   ds.py            reactive DS (position, orientation) and damped-least-squares IK
   cbf.py           the CBF-QP safety filter
-  geometry.py      capsule/box distances, CBF clearance rows
+  geometry.py      capsule/box distances, CBF clearance constraints
 mj/        MuJoCo glue
   robots.py        RobotConfig + ROBOTS: everything that differs between arms
   model.py         load_model: scene xml + pusher rod + velocity servos (MjSpec edits)
   arm.py           Arm: model, live data and collision geometry for one robot
-  safety.py        SafetyFilter (clearance rows at the live state -> cbf_qp)
+  safety.py        SafetyFilter (clearance constraints at the live state -> cbf_qp)
   monitor.py       ContactMonitor: how close two sets of bodies come, and whether they touch
   tasks.py         nominal controllers: flange pose DS, probe DS; the reach sims' hover target
   scene.py         robot/environment capsules from the model, moving obstacle

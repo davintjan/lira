@@ -149,12 +149,12 @@ def point_box_distance(P, box_center, box_rot, half_extents):
 
     inside_mask = outside_dist <= 1e-9
     if np.any(inside_mask):
-        rows = np.nonzero(inside_mask)[0]
-        axis = np.argmax(q[rows], axis=1)
-        signs = np.sign(p_local[rows, axis])
-        fallback = np.zeros((len(rows), 3))
-        fallback[np.arange(len(rows)), axis] = np.where(signs >= 0, 1.0, -1.0)
-        grad_local[rows] = fallback
+        inside = np.nonzero(inside_mask)[0]
+        axis = np.argmax(q[inside], axis=1)
+        signs = np.sign(p_local[inside, axis])
+        fallback = np.zeros((len(inside), 3))
+        fallback[np.arange(len(inside)), axis] = np.where(signs >= 0, 1.0, -1.0)
+        grad_local[inside] = fallback
 
     grad_world = grad_local @ box_rot.T  # box_rot @ g per row, row-vector form
     return h, grad_world
@@ -191,6 +191,16 @@ def separating_direction(disp, axis1, axis2=None):
     return n / np.linalg.norm(n)
 
 
+def separating_directions(disp, axis1, axis2=None):
+    """separating_direction for K points at once (disp, axis1, axis2 are (K,3)): disp normalized, except
+    where disp ~ 0, which go through separating_direction."""
+    dist = np.linalg.norm(disp, axis=1)
+    n = disp / np.where(dist > 1e-9, dist, 1.0)[:, None]
+    for k in np.nonzero(dist <= 1e-9)[0]:
+        n[k] = separating_direction(disp[k], axis1[k], None if axis2 is None else axis2[k])
+    return n
+
+
 def every_pair(caps_a, caps_b):
     """Every capsule of caps_a against every capsule of caps_b: for pair k, the indices i[k], j[k] of
     its two capsules, their distance h[k] and their closest points c_a[k], c_b[k]."""
@@ -201,8 +211,8 @@ def every_pair(caps_a, caps_b):
     return i, j, h, c_a, c_b
 
 
-def clearance_rows(ee_pos, jac_ee, caps, boxes, table_height, jac_fn, margin, table_margin, activation):
-    """Every guarded clearance of one arm at one pose, as (h, grad) rows -- the single source for the CBF
+def clearance_constraints(ee_pos, jac_ee, caps, boxes, table_height, jac_fn, margin, table_margin, activation):
+    """Every guarded clearance of one arm at one pose, as (h, grad) constraints -- the single source for the CBF
     (cbf.cbf_qp), the planner cost and the planner's intrusion check:
       h    = clearance - its margin, in m (negative = inside the margin)
       grad = dh/dq, shape (n_dof,)
@@ -210,101 +220,107 @@ def clearance_rows(ee_pos, jac_ee, caps, boxes, table_height, jac_fn, margin, ta
     guarded link pairs, the table (table_margin: several links rest mm above it by design, so the full
     margin there would make the QP infeasible at rest) and the boxes.
     Left out: hazards with h >= activation (too far away to matter), and clearances fixed by design (a
-    capsule's guard_table / guard_objects flags). Every other hazard gets a row, even at a pose where its
+    capsule's guard_table / guard_objects flags). Every other hazard gets a constraint, even at a pose where its
     gradient happens to be zero or the direction has to be picked (see separating_direction).
     jac_fn(body_id, point): the position Jacobian of a world point fixed to body_id."""
     env = caps.env
-    return (ee_rows(ee_pos, jac_ee, caps.self_collision, jac_fn, margin, activation)
-            + pair_rows(caps.pairs, jac_fn, margin, activation)
-            + table_rows(env[env.guard_table], table_height, jac_fn, table_margin, activation)
-            + box_rows(env[env.guard_objects], boxes, jac_fn, margin, activation))
+    return (ee_constraints(ee_pos, jac_ee, caps.self_collision, jac_fn, margin, activation)
+            + pair_constraints(caps.pairs, jac_fn, margin, activation)
+            + table_constraints(env[env.guard_table], table_height, jac_fn, table_margin, activation)
+            + box_constraints(env[env.guard_objects], boxes, jac_fn, margin, activation))
 
 
-def ee_rows(ee_pos, jac_ee, caps, jac_fn, margin, activation):
+def ee_constraints(ee_pos, jac_ee, caps, jac_fn, margin, activation):
     """The end effector point against each capsule. Both move, so the clearance changes at
     n . (velocity of the end effector - velocity of the capsule's closest point)."""
     h, closest, _ = point_capsule_distance(np.broadcast_to(ee_pos, caps.a.shape), caps.a, caps.b, caps.radius)
     h = h - margin
-    rows = []
-    for k in np.nonzero(h < activation)[0]:
-        n = separating_direction(ee_pos - closest[k], caps.b[k] - caps.a[k])
-        rows.append((h[k], n @ (jac_ee - jac_fn(caps.body_id[k], closest[k]))))
-    return rows
+    active = np.nonzero(h < activation)[0]
+    normals = separating_directions(ee_pos - closest[active], caps.b[active] - caps.a[active])
+    constraints = []
+    for k, n in zip(active, normals):
+        constraints.append((h[k], n @ (jac_ee - jac_fn(caps.body_id[k], closest[k]))))
+    return constraints
 
 
-def pair_rows(pairs, jac_fn, margin, activation):
+def pair_constraints(pairs, jac_fn, margin, activation):
     """Link against link, for each pair (first[k], second[k]). Both links move, so the clearance changes
     at n . (velocity of first's closest point - velocity of second's)."""
     first, second = pairs
     h, c1, c2 = capsule_capsule_distance(first.a, first.b, first.radius, second.a, second.b, second.radius)
     h = h - margin
-    rows = []
-    for k in np.nonzero(h < activation)[0]:
-        n = separating_direction(c1[k] - c2[k], first.b[k] - first.a[k], second.b[k] - second.a[k])
-        rows.append((h[k], n @ (jac_fn(first.body_id[k], c1[k]) - jac_fn(second.body_id[k], c2[k]))))
-    return rows
+    active = np.nonzero(h < activation)[0]
+    normals = separating_directions(c1[active] - c2[active], first.b[active] - first.a[active],
+                                    second.b[active] - second.a[active])
+    constraints = []
+    for k, n in zip(active, normals):
+        constraints.append((h[k], n @ (jac_fn(first.body_id[k], c1[k]) - jac_fn(second.body_id[k], c2[k]))))
+    return constraints
 
 
-def table_rows(caps, table_height, jac_fn, table_margin, activation):
+def table_constraints(caps, table_height, jac_fn, table_margin, activation):
     """Each capsule against the table top, by its lower endpoint."""
     h, t = half_space_capsule_distance(caps.a, caps.b, caps.radius, table_height)
     h = h - table_margin
-    rows = []
+    constraints = []
     for k in np.nonzero(h < activation)[0]:
         lower = caps.a[k] if t[k] == 0.0 else caps.b[k]
-        rows.append((h[k], np.array([0.0, 0.0, 1.0]) @ jac_fn(caps.body_id[k], lower)))
-    return rows
+        constraints.append((h[k], np.array([0.0, 0.0, 1.0]) @ jac_fn(caps.body_id[k], lower)))
+    return constraints
 
 
-def box_rows(caps, boxes, jac_fn, margin, activation):
+def box_constraints(caps, boxes, jac_fn, margin, activation):
     """Each capsule against each box, by its endpoint nearer the box."""
-    rows = []
+    constraints = []
     for box in boxes:
         h, t, grad = capsule_box_distance(caps.a, caps.b, caps.radius, box.center, box.rot, box.half_extents)
         h = h - margin
         for k in np.nonzero(h < activation)[0]:
             nearer = caps.a[k] if t[k] == 0.0 else caps.b[k]
-            rows.append((h[k], grad[k] @ jac_fn(caps.body_id[k], nearer)))
-    return rows
+            constraints.append((h[k], grad[k] @ jac_fn(caps.body_id[k], nearer)))
+    return constraints
 
 
-def moving_obstacle_rows(env_capsules, obstacle, jac_fn, margin, activation=np.inf, alpha=np.inf):
-    """Clearance rows for every robot capsule that can move (guard_objects) against a moving obstacle (a
+def obstacle_constraints(env_capsules, obstacle, jac_fn, margin, activation=np.inf, alpha=np.inf):
+    """Clearance constraints for every robot capsule that can move (guard_objects) against a moving obstacle (a
     MovingCapsules of one, see scene.MovingObstacle), as (h, grad, h_dot_obstacle):
       h              = clearance - margin, in m
       grad           = dh/dq, shape (n_dof,)
       h_dot_obstacle = how fast the clearance shrinks from the obstacle's own motion, -n . vel
                        (n points from the obstacle toward the robot)
-    so the clearance changes at grad . qdot + h_dot_obstacle. Kept apart from clearance_rows: the
+    so the clearance changes at grad . qdot + h_dot_obstacle. Kept apart from clearance_constraints: the
     planner plans once and can't know where a moving obstacle will be, so only the CBF uses these.
-    Left out, as in clearance_rows: rows whose effective clearance h + h_dot_obstacle / alpha (what
-    the CBF actually holds >= 0) is >= activation -- so an obstacle closing in fast gets its row early."""
+    Left out, as in clearance_constraints: constraints whose effective clearance h + h_dot_obstacle / alpha (what
+    the CBF actually holds >= 0) is >= activation -- so an obstacle closing in fast gets its constraint early."""
     caps = env_capsules[env_capsules.guard_objects]
     if len(caps) == 0:
         return []
     i, _, h, c_robot, c_obstacle = every_pair(caps, obstacle)
     h = h - margin
-    obstacle_axis = obstacle.b[0] - obstacle.a[0]
-    rows = []
-    for k in range(len(h)):
-        n = separating_direction(c_robot[k] - c_obstacle[k], caps.b[i[k]] - caps.a[i[k]], obstacle_axis)
+    # h_dot_obstacle >= -speed, so a capsule with h - speed / alpha >= activation can't get a constraint
+    speed = np.linalg.norm(obstacle.vel[0])
+    near = np.nonzero(h - speed / alpha < activation)[0]
+    obstacle_axes = np.broadcast_to(obstacle.b[0] - obstacle.a[0], (len(near), 3))
+    normals = separating_directions(c_robot[near] - c_obstacle[near], caps.b[i[near]] - caps.a[i[near]], obstacle_axes)
+    constraints = []
+    for k, n in zip(near, normals):
         h_dot_obstacle = -n @ obstacle.vel[0]
         if h[k] + h_dot_obstacle / alpha < activation:
-            rows.append((h[k], n @ jac_fn(caps.body_id[i[k]], c_robot[k]), h_dot_obstacle))
-    return rows
+            constraints.append((h[k], n @ jac_fn(caps.body_id[i[k]], c_robot[k]), h_dot_obstacle))
+    return constraints
 
 
-def capsule_set_rows(env_capsules, others, jac_fn, margin, activation=np.inf):
-    """Clearance rows for every robot capsule that can move (guard_objects) against each of `others`
+def other_arm_constraints(env_capsules, others, jac_fn, margin, activation=np.inf):
+    """Clearance constraints for every robot capsule that can move (guard_objects) against each of `others`
     -- capsules held where they are now, e.g. another arm's links -- as (h, grad):
       h    = clearance - margin, in m
       grad = dh/dq from this arm's joints only, shape (n_dof,)
     The other side's motion is left out. When two arms each hold grad_i . u_i >= -alpha * h for the
     same pair, the pair's clearance changes at h_dot = grad_a . u_a + grad_b . u_b >= -2 * alpha * h:
     still a CBF (with twice the gain), so the pair stays apart without either arm knowing how the other
-    moves. One row per (this arm's body, other body): the closest of their capsule pairs -- a link made
-    of many spheres (the iiwa's) would otherwise add a row per sphere pair, all pushing the same way.
-    Left out, as in clearance_rows: rows with h >= activation."""
+    moves. One constraint per (this arm's body, other body): the closest of their capsule pairs -- a link made
+    of many spheres (the iiwa's) would otherwise add a constraint per sphere pair, all pushing the same way.
+    Left out, as in clearance_constraints: constraints with h >= activation."""
     caps = env_capsules[env_capsules.guard_objects]
     if len(caps) == 0 or len(others) == 0:
         return []
@@ -315,14 +331,14 @@ def capsule_set_rows(env_capsules, others, jac_fn, margin, activation=np.inf):
         key = (caps.body_id[i[k]], others.body_id[j[k]])
         if key not in closest or h[k] < h[closest[key]]:
             closest[key] = k
-    rows = []
-    for k in closest.values():
-        mine, theirs = i[k], j[k]
-        my_axis = caps.b[mine] - caps.a[mine]
-        their_axis = others.b[theirs] - others.a[theirs]
-        n = separating_direction(c_robot[k] - c_other[k], my_axis, their_axis)
-        rows.append((h[k], n @ jac_fn(caps.body_id[mine], c_robot[k])))
-    return rows
+    picked = np.array(list(closest.values()), dtype=int)
+    mine, theirs = i[picked], j[picked]
+    normals = separating_directions(c_robot[picked] - c_other[picked], caps.b[mine] - caps.a[mine],
+                                    others.b[theirs] - others.a[theirs])
+    constraints = []
+    for k, my_capsule, n in zip(picked, mine, normals):
+        constraints.append((h[k], n @ jac_fn(caps.body_id[my_capsule], c_robot[k])))
+    return constraints
 
 
 def manipulability(J):

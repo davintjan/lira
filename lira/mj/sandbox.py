@@ -3,8 +3,7 @@ core/ik.py), on a scratch MjData so the live sim is never touched."""
 import mujoco
 import numpy as np
 
-# aliased so KinematicsSandbox's same-named methods below don't look recursive
-from mj.mj_interface import site_jacobian as _mj_site_jacobian, point_jacobian as _mj_point_jacobian
+from mj.mj_interface import point_jacobian, site_jacobian
 
 
 class KinematicsSandbox:
@@ -31,10 +30,10 @@ class KinematicsSandbox:
         return quat
 
     def ee_jacobian_full(self):
-        return _mj_site_jacobian(self.model, self.data)
+        return site_jacobian(self.model, self.data)
 
     def point_jacobian(self, body_id, point):
-        return _mj_point_jacobian(self.model, self.data, body_id, point)
+        return point_jacobian(self.model, self.data, body_id, point)
 
     def world_capsules(self):
         """The arm's capsules in world frame (RobotGeometry.world's ArmCapsules)."""

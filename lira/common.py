@@ -11,6 +11,7 @@ from core.planner_sqp import SQPTrajectoryPlanner
 from mj.recorder import Recorder
 
 PLANNERS = {"gd": GDTrajectoryPlanner, "sqp": SQPTrajectoryPlanner}  # gradient descent / SQP with collision as a constraint
+OVERLAY_HZ = 60  # how often run_viewer redraws the overlays: about a screen's refresh rate
 
 
 def add_common_args(parser):
@@ -61,16 +62,20 @@ def print_field(field):
 
 def run_viewer(model, data, tick, draw_overlays, record=None):
     """The loop every sim runs until the viewer window closes, paced to real time: tick() -- one physics
-    step, with whatever control and monitoring goes with it -- then the overlays and, with record (a path,
-    see Recorder), a video frame. draw_overlays(scene) adds the sim's extra geoms to a scene."""
+    step, with whatever control and monitoring goes with it -- then, OVERLAY_HZ times a second, the
+    overlays, and with record (a path, see Recorder) a video frame when one is due. draw_overlays(scene)
+    adds the sim's extra geoms to a scene."""
     dt = model.opt.timestep
+    next_draw = 0.0  # wall time the overlays are next redrawn
     recording = Recorder(model, record) if record else contextlib.nullcontext()
     with mujoco.viewer.launch_passive(model, data) as viewer, recording as recorder:
         while viewer.is_running():
             t_wall = time.perf_counter()
             tick()
-            viewer.user_scn.ngeom = 0
-            draw_overlays(viewer.user_scn)
+            if t_wall >= next_draw:
+                next_draw = t_wall + 1.0 / OVERLAY_HZ
+                viewer.user_scn.ngeom = 0
+                draw_overlays(viewer.user_scn)
             if recorder is not None:
                 recorder.capture(data, draw_overlays)
             viewer.sync()
