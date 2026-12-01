@@ -79,6 +79,12 @@ alone, to compare. Use test seeds (1000 and up): training used 0-99.
 ../lira/.venv/bin/python full_run.py runs/ppo/best/ppo_best.zip --seed 1000 --record videos/full.mp4
 ```
 
+Seed 1000 with `runs/ppo_posture/best/ppo_best.zip`:
+
+| Front | Top |
+|---|---|
+| <img src="videos/posture_1000_front.webp" width="400"> | <img src="videos/posture_1000_top.webp" width="400"> |
+
 ## Next
 
 1. more varied data: start pushing from a random spot around the T (now always the nearest spot behind it)
